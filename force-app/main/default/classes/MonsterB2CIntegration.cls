@@ -47,7 +47,9 @@ global class MonsterB2CIntegration{
         Map<String, Account> existingAccountMap = new Map<String, Account>();
         if (!emailSet.isEmpty()){
             for (Account acc : [
-                SELECT Id, Email__c, CreatedDate, Last_Activity_Created_Date__c
+                SELECT Id, Email__c, CreatedDate, Last_Activity_Created_Date__c,
+                Lead_Source1__c, Clevertap_Date__c, Integration_Sources__c,
+                UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c
                 FROM Account
                 WHERE Email__c IN :emailSet
             ]){
@@ -103,6 +105,8 @@ global class MonsterB2CIntegration{
         Map<String,Account> accountsToInsert = new Map<String,Account>();
         Map<String,Account> accountsToUpdate = new Map<String,Account>();
         Set<String> processedEmails = new Set<String>();
+        Map<String, UtmAttributionService.Snapshot> utmSnapshots = new Map<String, UtmAttributionService.Snapshot>();
+        Map<Id, UtmAttributionService.Snapshot> utmHistoryToWrite = new Map<Id, UtmAttributionService.Snapshot>();
         
         Map<Id, Lead_Assignment_Members__c> mapOfleadAssignmentMembers = new  Map<Id, Lead_Assignment_Members__c>();
         
@@ -155,11 +159,19 @@ global class MonsterB2CIntegration{
             
             acc.cart__c = w.cart;
             acc.Salary_Range__c = w.salary_range;
-            acc.UTM_Campaign__c  = w.utm_campaign;
+            // camelCase keys (utmSource etc.) take priority; snake_case kept for backward compatibility
+            acc.UTM_Campaign__c  = String.isNotBlank(w.utmCampaign) ? w.utmCampaign : w.utm_campaign;
             acc.UTM_Content__c  = w.utmContent;
-            acc.UTM_Source__c  = w.utm_Source;
-            acc.UTM_Medium__c = w.utm_medium;
+            acc.UTM_Source__c  = String.isNotBlank(w.utmSource) ? w.utmSource : w.utm_source;
+            acc.UTM_Medium__c = String.isNotBlank(w.utmMedium) ? w.utmMedium : w.utm_medium;
             acc.UTM_Term__c  = w.utmTerm;
+            acc.Lead_Type__c = w.leadType;
+
+            if(w.preferredSlot != null){
+                acc.Preferred_Slot_Type__c = w.preferredSlot.type;
+                acc.Preferred_Slot_Start__c = epochMsToDatetime(w.preferredSlot.startTime);
+                acc.Preferred_Slot_End__c = epochMsToDatetime(w.preferredSlot.endTime);
+            }
             acc.Preferred_specialisation__c  = w.pref_specialization;
             acc.Work_Experience__c = w.exp_range;
             
@@ -200,6 +212,8 @@ global class MonsterB2CIntegration{
             }
             
             
+            utmSnapshots.put(w.Email, UtmAttributionService.prepare(acc, existingAccountMap.get(w.Email), 'MONSTER_B2C'));
+            
             logger.debug('seekerid=' + w.seekerid + ', state=' + w.state + ', existing=' + (acc.Id != null)
                          + ', assignedMember=' + (assignedMember == null ? null : assignedMember.Id) + ', allowReassign=' + allowReassign);
             
@@ -239,6 +253,7 @@ global class MonsterB2CIntegration{
                 Account acc = accountsToInsert.values()[i];
                 logger.recordResult(acc.Email__c, IntegrationLogger.ACTION_INSERT, insertResults[i]);
                 if ( insertResults[i].isSuccess() ){
+                    utmHistoryToWrite.put(acc.Id, utmSnapshots.get(acc.Email__c));
                     responseList.add(new ResponseWrapper(acc.Email__c, 'Lead inserted successfully and assigned', mapOfleadAssignmentMembers.get(acc.Lead_Assignment_Member__c)));
                 } else{
                     system.debug(insertResults[i].getErrors()[0].getMessage());
@@ -254,6 +269,7 @@ global class MonsterB2CIntegration{
                 Account acc = accountsToUpdate.values()[i];
                 logger.recordResult(acc.Email__c, IntegrationLogger.ACTION_UPDATE, updateResults[i]);
                 if ( updateResults[i].isSuccess() ){
+                    utmHistoryToWrite.put(acc.Id, utmSnapshots.get(acc.Email__c));
                     responseList.add(new ResponseWrapper(acc.Email__c, 'Lead updated successfully and is currently assigned', mapOfleadAssignmentMembers.get(acc.Lead_Assignment_Member__c)));
                 } else{
                     system.debug(updateResults[i].getErrors()[0].getMessage());
@@ -261,6 +277,8 @@ global class MonsterB2CIntegration{
                 }
             }
         }
+        
+        UtmAttributionService.recordHistory(utmHistoryToWrite);
         
         updateUsers();
         
@@ -419,15 +437,33 @@ global class MonsterB2CIntegration{
         public String cart_product;
         public String salary_range;
         public String utm_campaign;
-        public String utm_source; 
-        public String utm_medium; 
+        public String utm_source;
+        public String utm_medium;
+        public String utmSource;
+        public String utmMedium;
+        public String utmCampaign;
         public String utmTerm;
         public String utmContent;
+        public String leadType;
+        public PreferredSlotWrapper preferredSlot;
         public String pageVisitedUrl;
         public String exp_range;
         public String pref_specialization;
     }
     
+    global class PreferredSlotWrapper{
+        public String type;
+        public String startTime; // epoch milliseconds
+        public String endTime;   // epoch milliseconds
+    }
+
+    // Converts an epoch-milliseconds string (e.g. '1794025800000') to Datetime; null if blank/invalid
+    private static Datetime epochMsToDatetime(String epochMs){
+        if (String.isBlank(epochMs) || !epochMs.trim().isNumeric())
+            return null;
+        return Datetime.newInstance(Long.valueOf(epochMs.trim()));
+    }
+
     global class ResponseWrapper{
         public String emailId;
         public String message;

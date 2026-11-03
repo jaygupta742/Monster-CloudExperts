@@ -62,11 +62,22 @@ global class B2CIntegration {
         String cartProduct    = getString(body, 'cart_product');  
         String cartStatus     = getString(body, 'cart');        
         String salaryRange    = getString(body, 'salary_range');
-        String UTM_Campaign  = getString(body, 'utm_campaign');
+        // camelCase keys (utmSource etc.) take priority; snake_case kept for backward compatibility
+        String UTM_Campaign  = String.isNotBlank(getString(body, 'utmCampaign')) ? getString(body, 'utmCampaign') : getString(body, 'utm_campaign');
         String UTM_Content  = getString(body, 'utmContent');
-        String UTM_Source  = getString(body, 'utm_source');
-        String UTM_Medium = getString(body, 'utm_medium');
+        String UTM_Source  = String.isNotBlank(getString(body, 'utmSource')) ? getString(body, 'utmSource') : getString(body, 'utm_source');
+        String UTM_Medium = String.isNotBlank(getString(body, 'utmMedium')) ? getString(body, 'utmMedium') : getString(body, 'utm_medium');
         String UTM_Term  = getString(body, 'utmTerm');
+        String leadType  = getString(body, 'leadType');
+        String slotType = '';
+        Datetime slotStart;
+        Datetime slotEnd;
+        if (body.get('preferredSlot') instanceof Map<String, Object>) {
+            Map<String, Object> slot = (Map<String, Object>) body.get('preferredSlot');
+            slotType  = getString(slot, 'type');
+            slotStart = UtmAttributionService.epochMsToDatetime(getString(slot, 'startTime'));
+            slotEnd   = UtmAttributionService.epochMsToDatetime(getString(slot, 'endTime'));
+        }
         String pageVisitedUrl = getString(body, 'pageVisitedUrl');
         String expRange  = getString(body, 'exp_range');
         String specialization = getString(body, 'pref_specialization');
@@ -83,7 +94,9 @@ global class B2CIntegration {
         Recordtype rt = [select id from recordtype where DeveloperName = 'Person_Account'];
         
         if (emailId != null && emailId != '') {
-            lacc = [select id, Seeker_ID__c, Last_Owner_Update__c, Last_Owner_Update_Days__c 
+            lacc = [select id, Seeker_ID__c, Last_Owner_Update__c, Last_Owner_Update_Days__c,
+                    Lead_Source1__c, Clevertap_Date__c, Integration_Sources__c,
+                    UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c
                     from Account where Email__c =: emailId 
                     FOR UPDATE];                                
         } 
@@ -233,6 +246,10 @@ global class B2CIntegration {
             upac.UTM_Source__c  = UTM_Source;
             upac.UTM_Medium__c = UTM_Medium;
             upac.UTM_Term__c  = UTM_Term;
+            upac.Lead_Type__c = leadType;
+            upac.Preferred_Slot_Type__c = slotType;
+            upac.Preferred_Slot_Start__c = slotStart;
+            upac.Preferred_Slot_End__c = slotEnd;
             upac.Preferred_specialisation__c = specialization;
             upac.Work_Experience__c  = expRange;
             
@@ -261,6 +278,8 @@ global class B2CIntegration {
                 System.schedule(jobName, cronExpression, s);
             }
             
+            UtmAttributionService.Snapshot utmSnap = UtmAttributionService.prepare(upac, lacc[0], 'B2C');
+            
             Integer retryCount = 0;
             Boolean updateSuccess = false;
             while (!updateSuccess && retryCount < 3) {
@@ -273,6 +292,7 @@ global class B2CIntegration {
             logger.recordResult(emailId, IntegrationLogger.ACTION_UPDATE, updateSuccess,
                                 updateSuccess ? upac.Id : 'UNABLE_TO_LOCK_ROW: record still locked after 3 attempts');
             if (updateSuccess) {
+                recordUtmHistory(logger, upac.Id, utmSnap);
                 return 'Update Successful';
             } else {
                 return 'Error: Unable to update record due to lock contention.';
@@ -341,6 +361,10 @@ global class B2CIntegration {
             acc.UTM_Source__c  = UTM_Source;
             acc.UTM_Medium__c = UTM_Medium;
             acc.UTM_Term__c  = UTM_Term;
+            acc.Lead_Type__c = leadType;
+            acc.Preferred_Slot_Type__c = slotType;
+            acc.Preferred_Slot_Start__c = slotStart;
+            acc.Preferred_Slot_End__c = slotEnd;
             
             if(!String.isBlank(pageVisitedUrl)){
                 acc.Page_Visited_Url__c = pageVisitedUrl;
@@ -369,9 +393,12 @@ global class B2CIntegration {
                 System.schedule(jobName, cronExpression, s);
             }
             
+            UtmAttributionService.Snapshot utmSnap = UtmAttributionService.prepare(acc, null, 'B2C');
+            
             try {
                 if (acc.ownerId != umap.get('Cloud')) {
                     insert acc;
+                    recordUtmHistory(logger, acc.Id, utmSnap);
                     logger.recordResult(emailId, IntegrationLogger.ACTION_INSERT, true, acc.Id);
                 } else {
                     logger.debug('Unqualified Lead: owner resolved to the default Cloud user, not inserted');
@@ -393,6 +420,15 @@ global class B2CIntegration {
         }
         
         return 'Invalid Country';
+    }
+    
+    // History failure must not fail a lead that has already been saved
+    private static void recordUtmHistory(IntegrationLogger logger, Id accountId, UtmAttributionService.Snapshot snap){
+        try {
+            UtmAttributionService.recordHistory(new Map<Id, UtmAttributionService.Snapshot>{accountId => snap});
+        } catch (Exception e) {
+            logger.debug('UTM history not recorded: ' + e.getMessage());
+        }
     }
     
     public static String getString(Map<String, Object> m, String key) {

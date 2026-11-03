@@ -32,24 +32,49 @@ global class MonsterSuperDashIntegration{
         logger.setRecordsReceived(bodyList.size());
         
         Set<String> emailSet = new Set<String>();
+        Set<String> phoneSet = new Set<String>();
         Set<String> stateSet = new Set<String>();
         
         for (MonsterWrapper w : bodyList){
             if (String.isNotBlank(w.Email))
                 emailSet.add(w.Email);
             
+            phoneSet.addAll(leadPhones(w));
+            
             if (String.isNotBlank(w.state))
                 stateSet.add(w.state.toLowerCase());
         }
         
-        Map<String, Account> existingAccountMap = new Map<String, Account>();
+        // Deduplication: by phone (as sent, not normalized) against Phone; email is the fallback
+        // when a profile has no phone.
+        // If several accounts share a phone or email, the oldest one wins.
+        Map<String, Account> existingByPhone = new Map<String, Account>();
+        Map<String, Account> existingByEmail = new Map<String, Account>();
+        // Separate queries on purpose: Email__c is indexed, Phone is not, and OR-ing them forces a full table scan.
+        if (!phoneSet.isEmpty()){
+            for (Account acc : [
+                SELECT Id, Phone, Email__c, CreatedDate, Last_Activity_Created_Date__c,
+                Lead_Source1__c, Clevertap_Date__c, Integration_Sources__c,
+                UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c
+                FROM Account
+                WHERE Phone IN :phoneSet
+                ORDER BY CreatedDate ASC
+            ]){
+                if (!existingByPhone.containsKey(acc.Phone))
+                    existingByPhone.put(acc.Phone, acc);
+            }
+        }
         if (!emailSet.isEmpty()){
             for (Account acc : [
-                SELECT Id, Email__c, CreatedDate, Last_Activity_Created_Date__c
+                SELECT Id, Phone, Email__c, CreatedDate, Last_Activity_Created_Date__c,
+                Lead_Source1__c, Clevertap_Date__c, Integration_Sources__c,
+                UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c
                 FROM Account
                 WHERE Email__c IN :emailSet
+                ORDER BY CreatedDate ASC
             ]){
-                existingAccountMap.put(acc.Email__c, acc);
+                if (!existingByEmail.containsKey(acc.Email__c))
+                    existingByEmail.put(acc.Email__c, acc);
             }
         }
         
@@ -80,7 +105,7 @@ global class MonsterSuperDashIntegration{
         ];
         
         userMap = new Map<Id,User>([SELECT Id,Account_Count__c FROM User WHERE isActive = true]);
-        logger.debug('Existing accounts matched: ' + existingAccountMap.size() + ', assignment members: ' + members.size()
+        logger.debug('Existing accounts matched: ' + (existingByPhone.size() + existingByEmail.size()) + ', assignment members: ' + members.size()
                      + ', state logs: ' + stateLogs.size() + ', active users: ' + userMap.size());
         
         Map<String, Map<Id, Lead_Assignment_State_Log__c>> stateLogMap =
@@ -101,20 +126,29 @@ global class MonsterSuperDashIntegration{
         Map<String,Account> accountsToInsert = new Map<String,Account>();
         Map<String,Account> accountsToUpdate = new Map<String,Account>();
         Set<String> processedEmails = new Set<String>();
+        Map<String, UtmAttributionService.Snapshot> utmSnapshots = new Map<String, UtmAttributionService.Snapshot>();
+        Map<Id, UtmAttributionService.Snapshot> utmHistoryToWrite = new Map<Id, UtmAttributionService.Snapshot>();
         
         Map<Id, Lead_Assignment_Members__c> mapOfleadAssignmentMembers = new  Map<Id, Lead_Assignment_Members__c>();
         
         for (MonsterWrapper w : bodyList){
+            List<String> phones = leadPhones(w);
+            String dedupKey = phones.isEmpty() ? w.Email : phones[0];
+            if (String.isBlank(dedupKey)){
+                logger.recordResult(w.seekerid, IntegrationLogger.ACTION_INSERT, false, 'Skipped: profile has neither phone nor email');
+                continue;
+            }
+            
             Account acc = new Account();
             acc.Seeker_ID__c = w.seekerid;
-            acc.First_Name__c = w.fname;
+            acc.First_Name__c = firstNonBlank(w.firstName, w.fname);
             acc.Last_Name__c = w.lname;
             acc.Email__c = w.Email;
             acc.city__c = w.city;
             acc.Institute_Name__c = w.instituteName;
             acc.Program_Name__c = w.programName;
             acc.Alternate_Email__c = w.alt_email;
-            acc.Phone = w.primary_phone;
+            acc.Phone = firstNonBlank(w.phone, w.primary_phone);
             acc.Mobile__c = w.mobile;
             acc.Location__c = w.CurrentLocation;
             acc.Experience__c = w.Experience;
@@ -130,13 +164,14 @@ global class MonsterSuperDashIntegration{
             acc.PA_Address__c = w.Address;
             acc.PA_Country__c = w.Country;
             acc.Source_File__c = w.Source_File;
-            acc.Name = w.fname + ' ' + w.lname;
+            acc.Name = (String.isBlank(firstNonBlank(w.firstName, w.fname)) ? '' : firstNonBlank(w.firstName, w.fname))
+                + (String.isBlank(w.lname) ? '' : ' ' + w.lname);
             acc.Integration__c = true;
             acc.Person_Account__c = true;
             acc.RecordTypeId = rt.Id;
             acc.Lead_Source1__c = 'SuperDash';
             acc.Lead_Score__c = w.leadscore;
-            acc.Team__c = w.team;
+            acc.Team__c = firstNonBlank(w.channel, w.team);
             acc.Last_Owner_Update__c = System.today();
             acc.Highest_Education__c = w.highest_education;
             acc.Passing_Year__c = w.passing_year;
@@ -156,14 +191,22 @@ global class MonsterSuperDashIntegration{
             acc.Lead_Source__c = 'SuperDash';
                 acc.UTM_Campaign__c  = 'SUPERDASH';
             acc.UTM_Content__c  = w.utmContent;
-            acc.UTM_Source__c  = w.utm_Source;
-            acc.UTM_Medium__c = w.utm_medium;
+            // camelCase keys (utmSource etc.) take priority; snake_case kept for backward compatibility
+            acc.UTM_Source__c  = String.isNotBlank(w.utmSource) ? w.utmSource : w.utm_source;
+            acc.UTM_Medium__c = String.isNotBlank(w.utmMedium) ? w.utmMedium : w.utm_medium;
             acc.UTM_Term__c  = w.utmTerm;
+            acc.Lead_Type__c = w.leadType;
+            
+            if(w.preferredSlot != null){
+                acc.Preferred_Slot_Type__c = w.preferredSlot.type;
+                acc.Preferred_Slot_Start__c = UtmAttributionService.epochMsToDatetime(w.preferredSlot.startTime);
+                acc.Preferred_Slot_End__c = UtmAttributionService.epochMsToDatetime(w.preferredSlot.endTime);
+            }
             acc.Preferred_specialisation__c  = w.pref_specialization;
             acc.Work_Experience__c = w.exp_range;
             acc.Call_Recording_URL__c = w.callRecordingUrl;
-            acc.LeadScore_Reasoning__c  = w.leadScoreReasoning;
-            acc.Over_All_Call_Summary__c  = w.overAllCallSummary;
+            acc.LeadScore_Reasoning__c  = firstNonBlank(w.declinereason, w.leadScoreReasoning);
+            acc.Over_All_Call_Summary__c  = firstNonBlank(w.summary, w.overAllCallSummary);
             
             system.debug(w.pageVisitedUrl);
             
@@ -176,9 +219,17 @@ global class MonsterSuperDashIntegration{
             
             Boolean allowReassign = true;
             
-            if (existingAccountMap.containsKey(w.Email)){
-                
-                Account oldAcc = existingAccountMap.get(w.Email);
+            Account oldAcc;
+            for (String p : phones){
+                if (existingByPhone.containsKey(p)){
+                    oldAcc = existingByPhone.get(p);
+                    break;
+                }
+            }
+            if (oldAcc == null && String.isNotBlank(w.Email))
+                oldAcc = existingByEmail.get(w.Email);
+            
+            if (oldAcc != null){
                 acc.Id = oldAcc.Id;
                 
                 Date createdPlus7 = oldAcc.CreatedDate.date().addDays(7);
@@ -202,6 +253,8 @@ global class MonsterSuperDashIntegration{
             }
             
             
+            utmSnapshots.put(dedupKey, UtmAttributionService.prepare(acc, oldAcc, 'SUPERDASH'));
+            
             logger.debug('seekerid=' + w.seekerid + ', state=' + w.state + ', existing=' + (acc.Id != null)
                          + ', assignedMember=' + (assignedMember == null ? null : assignedMember.Id) + ', allowReassign=' + allowReassign);
             
@@ -216,16 +269,25 @@ global class MonsterSuperDashIntegration{
                 userMap.put(assignedMember.User__c,updateUserCount(userMap,assignedMember.User__c));
             }
             
-            if (existingAccountMap.containsKey(w.Email)){
-                if (accountsToUpdate.containsKey(acc.Email__c)){
-                    preserveNonBlankFields(acc, accountsToUpdate.get(acc.Email__c));
+            if (oldAcc != null){
+                // Update only what the payload actually carries, so a sparse payload doesn't null out existing data
+                Account slim = new Account(Id = acc.Id);
+                for (String fieldName : acc.getPopulatedFieldsAsMap().keySet()){
+                    Object fieldValue = acc.get(fieldName);
+                    if (fieldValue != null && fieldName != 'Id')
+                        slim.put(fieldName, fieldValue);
                 }
-                accountsToUpdate.put(acc.Email__c,acc);
+                acc = slim;
+                
+                if (accountsToUpdate.containsKey(dedupKey)){
+                    preserveNonBlankFields(acc, accountsToUpdate.get(dedupKey));
+                }
+                accountsToUpdate.put(dedupKey,acc);
             } else {
-                if (accountsToInsert.containsKey(acc.Email__c)){
-                    preserveNonBlankFields(acc, accountsToInsert.get(acc.Email__c));
+                if (accountsToInsert.containsKey(dedupKey)){
+                    preserveNonBlankFields(acc, accountsToInsert.get(dedupKey));
                 }
-                accountsToInsert.put(acc.Email__c,acc);
+                accountsToInsert.put(dedupKey,acc);
             }
         }
         
@@ -235,12 +297,16 @@ global class MonsterSuperDashIntegration{
         List<ResponseWrapper> responseList = new List<ResponseWrapper>();
         
         if ( !accountsToInsert.values().isEmpty() ){
-            Database.SaveResult[] insertResults = Database.insert (accountsToInsert.values(), false);
+            List<String> insertKeys = new List<String>(accountsToInsert.keySet());
+            List<Account> insertList = new List<Account>();
+            for (String k : insertKeys) insertList.add(accountsToInsert.get(k));
+            Database.SaveResult[] insertResults = Database.insert (insertList, false);
             
             for ( Integer i = 0; i < insertResults.size(); i++ ){
-                Account acc = accountsToInsert.values()[i];
-                logger.recordResult(acc.Email__c, IntegrationLogger.ACTION_INSERT, insertResults[i]);
+                Account acc = insertList[i];
+                logger.recordResult(String.isNotBlank(acc.Phone) ? acc.Phone : acc.Email__c, IntegrationLogger.ACTION_INSERT, insertResults[i]);
                 if ( insertResults[i].isSuccess() ){
+                    utmHistoryToWrite.put(acc.Id, utmSnapshots.get(insertKeys[i]));
                     responseList.add(new ResponseWrapper(acc.Email__c, 'Lead inserted successfully and assigned', mapOfleadAssignmentMembers.get(acc.Lead_Assignment_Member__c)));
                 } else{
                     system.debug(insertResults[i].getErrors()[0].getMessage());
@@ -250,12 +316,16 @@ global class MonsterSuperDashIntegration{
         }
         
         if ( !accountsToUpdate.values().isEmpty() ){
-            Database.SaveResult[] updateResults = Database.update (accountsToUpdate.values(), false);
+            List<String> updateKeys = new List<String>(accountsToUpdate.keySet());
+            List<Account> updateList = new List<Account>();
+            for (String k : updateKeys) updateList.add(accountsToUpdate.get(k));
+            Database.SaveResult[] updateResults = Database.update (updateList, false);
             
             for ( Integer i = 0; i < updateResults.size(); i++ ){
-                Account acc = accountsToUpdate.values()[i];
-                logger.recordResult(acc.Email__c, IntegrationLogger.ACTION_UPDATE, updateResults[i]);
+                Account acc = updateList[i];
+                logger.recordResult(String.isNotBlank(acc.Phone) ? acc.Phone : acc.Email__c, IntegrationLogger.ACTION_UPDATE, updateResults[i]);
                 if ( updateResults[i].isSuccess() ){
+                    utmHistoryToWrite.put(acc.Id, utmSnapshots.get(updateKeys[i]));
                     responseList.add(new ResponseWrapper(acc.Email__c, 'Lead updated successfully and is currently assigned', mapOfleadAssignmentMembers.get(acc.Lead_Assignment_Member__c)));
                 } else{
                     system.debug(updateResults[i].getErrors()[0].getMessage());
@@ -264,12 +334,28 @@ global class MonsterSuperDashIntegration{
             }
         }
         
+        UtmAttributionService.recordHistory(utmHistoryToWrite);
+        
         updateUsers();
         
         if (!logsToUpsertMap.isEmpty())
             upsert logsToUpsertMap.values() Assignment_Key__c;
         
         return 'Success';
+    }
+    
+    // Phone numbers a profile carries for the lead, in priority order (assistantPhone is the dialer's, so excluded).
+    private static List<String> leadPhones(MonsterWrapper w){
+        List<String> phones = new List<String>();
+        for (String p : new List<String>{ w.phone, w.primary_phone }){
+            if (String.isNotBlank(p) && !phones.contains(p))
+                phones.add(p);
+        }
+        return phones;
+    }
+    
+    private static String firstNonBlank(String preferred, String fallback){
+        return String.isNotBlank(preferred) ? preferred : fallback;
     }
     
     @future
@@ -429,16 +515,45 @@ global class MonsterSuperDashIntegration{
         public String utm_campaign;
         public String utm_source; 
         public String utm_medium; 
+        public String utmSource;
+        public String utmMedium;
         public String utmTerm;
         public String utmContent;
+        public String leadType;
+        public PreferredSlotWrapper preferredSlot;
         public String pageVisitedUrl;
         public String exp_range;
         public String pref_specialization;
         public String callRecordingUrl;
         public String leadScoreReasoning;
         public String overAllCallSummary;
+        // Keys sent by the dialer payload
+        public String firstName;
+        public String phone;
+        public String channel;
+        public String declinereason;
+        public String summary;
+        // Received but not yet mapped to an Account field
+        public String callId;
+        public String assistantId;
+        public String assistantPhone;
+        public String callbackTime;
+        public String conversationCompleted;
+        public String languageBarrier;
+        public String conversation;
+        public String callDirection;
+        public String callEndReason;
+        public String callDuration;
+        public String callStartTime;
+        public String callEndTime;
     }
     
+    
+    global class PreferredSlotWrapper{
+        public String type;
+        public String startTime; // epoch milliseconds
+        public String endTime;   // epoch milliseconds
+    }
     
     global class ResponseWrapper{
         public String emailId;

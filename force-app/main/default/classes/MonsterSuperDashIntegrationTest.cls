@@ -60,7 +60,15 @@ public class MonsterSuperDashIntegrationTest {
                                             'fname' => 'New',
                                             'lname' => 'Lead',
                                             'Email' => 'newlead@test.com',
-                                            'state' => 'Karnataka'
+                                            'state' => 'Karnataka',
+                                            'utmSource' => 'xyz',
+                                            'utmMedium' => 'email',
+                                            'leadType' => 'SERVICES_SLOT_BOOKING',
+                                            'preferredSlot' => new Map<String, Object>{
+                                                'type' => 'specific',
+                                                'startTime' => '1794025800000',
+                                                'endTime' => '1794029400000'
+                                            }
                                             },
                                                 new Map<String, Object>{
                                                     'seekerid' => '2',
@@ -87,7 +95,9 @@ public class MonsterSuperDashIntegrationTest {
         System.assertEquals('Success', response);
         
         Account inserted = [
-            SELECT Id, Email__c, OwnerId, AssignmentReason__c
+            SELECT Id, Email__c, OwnerId, AssignmentReason__c,
+                   UTM_Source__c, UTM_Medium__c, Lead_Type__c, Preferred_Slot_Type__c, Preferred_Slot_Start__c,
+                   Integration_Sources__c, Integration_Tag__c
             FROM Account
             WHERE Email__c = 'newlead@test.com'
             LIMIT 1
@@ -96,6 +106,14 @@ public class MonsterSuperDashIntegrationTest {
         System.assertEquals('newlead@test.com', inserted.Email__c);
         System.assertEquals(u1.Id, inserted.OwnerId);
         System.assertEquals('STATE_USER', inserted.AssignmentReason__c);
+        System.assertEquals('xyz', inserted.UTM_Source__c);
+        System.assertEquals('email', inserted.UTM_Medium__c);
+        System.assertEquals('SERVICES_SLOT_BOOKING', inserted.Lead_Type__c);
+        System.assertEquals('specific', inserted.Preferred_Slot_Type__c);
+        System.assertEquals(Datetime.newInstance(1794025800000L), inserted.Preferred_Slot_Start__c);
+        System.assertEquals('SUPERDASH', inserted.Integration_Sources__c);
+        System.assertEquals('SUPERDASH_' + Datetime.now().format('yyyy-MM-dd'), inserted.Integration_Tag__c);
+        System.assertEquals(1, [SELECT COUNT() FROM UTM_History__c WHERE Account__c = :inserted.Id]);
         
         Account updated = [
             SELECT Id, Email__c
