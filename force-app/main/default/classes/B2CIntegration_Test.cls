@@ -157,6 +157,47 @@ public class B2CIntegration_Test {
     }
 
     /* ------------------------------
+       Legacy snake_case utm_term is accepted when utmTerm is absent
+    ------------------------------ */
+    @IsTest
+    static void seekerTest_utmTermSnakeCase() {
+        Map<String, Object> payload = (Map<String, Object>) JSON.deserializeUntyped(
+            buildRequestBody('33333', 'utmterm@gmail.com', '10'));
+        User owner = new User(
+            ProfileId = [SELECT Id FROM Profile WHERE Name = 'System Administrator' LIMIT 1].Id,
+            LastName = 'UtmTermOwner',
+            Email = 'utmtermowner@test.com',
+            Username = 'utmtermowner' + System.currentTimeMillis() + '@test.com',
+            Alias = 'utmtrm',
+            TimeZoneSidKey = 'Asia/Kolkata',
+            LocaleSidKey = 'en_IN',
+            EmailEncodingKey = 'UTF-8',
+            LanguageLocaleKey = 'en_US'
+        );
+        insert owner;
+        List<PA_Owner_Assignment__c> poas = [SELECT Id FROM PA_Owner_Assignment__c];
+        for (PA_Owner_Assignment__c poa : poas) poa.UserId__c = owner.Id;
+        update poas;
+
+        payload.put('Country', 'India');
+        payload.put('Experience', '10');
+        payload.put('utm_source', 'legacy-src');
+        payload.put('utm_term', 'legacy-term');
+
+        Test.startTest();
+        RestContext.request = new RestRequest();
+        RestContext.response = new RestResponse();
+        RestContext.request.requestBody = Blob.valueOf(JSON.serialize(payload));
+        String response = B2CIntegration.doPost();
+        Test.stopTest();
+        System.assertEquals('Insert Successful', response);
+
+        Account acc = [SELECT Id, UTM_Source__c, UTM_Term__c FROM Account WHERE Email__c = 'utmterm@gmail.com' LIMIT 1];
+        System.assertEquals('legacy-src', acc.UTM_Source__c);
+        System.assertEquals('legacy-term', acc.UTM_Term__c, 'snake_case utm_term should be accepted when utmTerm is absent');
+    }
+
+    /* ------------------------------
        Test 1: Normal Valid Request
     ------------------------------ */
     @IsTest

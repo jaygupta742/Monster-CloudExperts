@@ -26,7 +26,7 @@ global class MonsterSuperDashIntegration{
         String jsonBody = req.requestBody.toString();
         
         // Deserialize new request body 
-        CleverTapRequest requestBody = (CleverTapRequest) JSON.deserialize(jsonBody, CleverTapRequest.class); 
+        CleverTapRequest requestBody = (CleverTapRequest) JSON.deserialize(UtmAttributionService.sanitizePayload(jsonBody), CleverTapRequest.class); 
         if (requestBody == null || requestBody.profiles == null || requestBody.profiles.isEmpty()) { return 'No profiles found'; } 
         List<MonsterWrapper> bodyList = requestBody.profiles;
         logger.setRecordsReceived(bodyList.size());
@@ -194,7 +194,7 @@ global class MonsterSuperDashIntegration{
             // camelCase keys (utmSource etc.) take priority; snake_case kept for backward compatibility
             acc.UTM_Source__c  = String.isNotBlank(w.utmSource) ? w.utmSource : w.utm_source;
             acc.UTM_Medium__c = String.isNotBlank(w.utmMedium) ? w.utmMedium : w.utm_medium;
-            acc.UTM_Term__c  = w.utmTerm;
+            acc.UTM_Term__c  = String.isNotBlank(w.utmTerm) ? w.utmTerm : w.utm_term;
             acc.Lead_Type__c = w.leadType;
             
             if(w.preferredSlot != null){
@@ -514,7 +514,8 @@ global class MonsterSuperDashIntegration{
         public String salary_range;
         public String utm_campaign;
         public String utm_source; 
-        public String utm_medium; 
+        public String utm_medium;
+        public String utm_term;
         public String utmSource;
         public String utmMedium;
         public String utmTerm;

@@ -24,6 +24,28 @@ public without sharing class UtmAttributionService {
         return Datetime.newInstance(Long.valueOf(epochMs.trim()));
     }
 
+    // preferredSlot must be an object {type, startTime, endTime}. Some senders send [] or "" when there is
+    // no slot, which would make a typed JSON.deserialize fail for the whole request, so drop it in that case.
+    // Also turns invisible Unicode spaces (EM SPACE, NBSP, zero-width, BOM ...), which copy-paste can leave
+    // between JSON tokens, into plain spaces; the JSON parser rejects them.
+    public static String sanitizePayload(String jsonBody){
+        jsonBody = jsonBody.replaceAll('[\\u2000-\\u200B\\u00A0\\u202F\\u205F\\u3000\\uFEFF]', ' ');
+        Object parsed = JSON.deserializeUntyped(jsonBody);
+        dropInvalidSlot(parsed);
+        return JSON.serialize(parsed);
+    }
+
+    private static void dropInvalidSlot(Object node){
+        if (node instanceof List<Object>){
+            for (Object child : (List<Object>) node) dropInvalidSlot(child);
+        } else if (node instanceof Map<String, Object>){
+            Map<String, Object> m = (Map<String, Object>) node;
+            if (m.containsKey('preferredSlot') && !(m.get('preferredSlot') instanceof Map<String, Object>))
+                m.remove('preferredSlot');
+            for (Object child : m.values()) dropInvalidSlot(child);
+        }
+    }
+
     public static Boolean isCleverTap(String leadSource){
         return leadSource != null && leadSource.replace(' ', '').equalsIgnoreCase('clevertap');
     }
@@ -55,7 +77,6 @@ public without sharing class UtmAttributionService {
 
         if (isCleverTap(acc.Lead_Source1__c)){
             acc.Clevertap_Date__c = System.today();
-            acc.Clevertap_Tag__c = 'CLEVERTAP_' + Datetime.now().format('yyyy-MM-dd');
         } else if (existing != null
                    && isCleverTap(existing.Lead_Source1__c)
                    && existing.Clevertap_Date__c != null

@@ -75,7 +75,8 @@ public class MonsterSuperDashIntegrationTest {
                                                         'fname' => 'Existing',
                                                         'lname' => 'Lead',
                                                         'Email' => 'existing@test.com',
-                                                        'state' => 'Delhi'
+                                                        'state' => 'Delhi',
+                                                        'utm_term' => 'legacy-term'
                                                         }
                                 }
             }
@@ -116,12 +117,13 @@ public class MonsterSuperDashIntegrationTest {
         System.assertEquals(1, [SELECT COUNT() FROM UTM_History__c WHERE Account__c = :inserted.Id]);
         
         Account updated = [
-            SELECT Id, Email__c
+            SELECT Id, Email__c, UTM_Term__c
             FROM Account
             WHERE Email__c = 'existing@test.com'
             LIMIT 1
         ];
         
         System.assertEquals(existingAcc.Id, updated.Id);
+        System.assertEquals('legacy-term', updated.UTM_Term__c, 'snake_case utm_term should be accepted when utmTerm is absent');
     }
 }

@@ -67,7 +67,7 @@ global class B2CIntegration {
         String UTM_Content  = getString(body, 'utmContent');
         String UTM_Source  = String.isNotBlank(getString(body, 'utmSource')) ? getString(body, 'utmSource') : getString(body, 'utm_source');
         String UTM_Medium = String.isNotBlank(getString(body, 'utmMedium')) ? getString(body, 'utmMedium') : getString(body, 'utm_medium');
-        String UTM_Term  = getString(body, 'utmTerm');
+        String UTM_Term  = String.isNotBlank(getString(body, 'utmTerm')) ? getString(body, 'utmTerm') : getString(body, 'utm_term');
         String leadType  = getString(body, 'leadType');
         String slotType = '';
         Datetime slotStart;

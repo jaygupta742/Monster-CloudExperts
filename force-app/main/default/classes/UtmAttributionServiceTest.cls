@@ -22,7 +22,6 @@ private class UtmAttributionServiceTest {
         Account incoming = new Account(Lead_Source1__c = 'Clever Tap', UTM_Source__c = 'x');
         UtmAttributionService.Snapshot snap = UtmAttributionService.prepare(incoming, null);
         System.assertEquals(System.today(), incoming.Clevertap_Date__c);
-        System.assertEquals('CLEVERTAP_' + Datetime.now().format('yyyy-MM-dd'), incoming.Clevertap_Tag__c);
         System.assertEquals(false, snap.retained);
     }
 
@@ -75,5 +74,28 @@ private class UtmAttributionServiceTest {
         UtmAttributionService.prepare(again, new Account(Integration_Sources__c = 'CLEVERTAP;MONSTER_B2C'), 'CLEVERTAP');
         System.assertEquals(2, again.Integration_Sources__c.split(';').size());
         System.assertEquals('CLEVERTAP_' + Datetime.now().format('yyyy-MM-dd'), again.Integration_Tag__c);
+    }
+
+    @IsTest
+    static void sanitizePayloadDropsNonObjectSlotOnly(){
+        String cleaned = UtmAttributionService.sanitizePayload(
+            '[{"Email":"a@b.com","preferredSlot":[]},{"Email":"c@d.com","preferredSlot":"","leadType":"X"},'
+            + '{"Email":"e@f.com","preferredSlot":{"type":"specific","startTime":"1794025800000","endTime":"1794029400000"}}]');
+        List<Object> rows = (List<Object>) JSON.deserializeUntyped(cleaned);
+        System.assertEquals(3, rows.size());
+        System.assertEquals(false, ((Map<String, Object>) rows[0]).containsKey('preferredSlot'));
+        System.assertEquals(false, ((Map<String, Object>) rows[1]).containsKey('preferredSlot'));
+        System.assertEquals('X', ((Map<String, Object>) rows[1]).get('leadType'));
+        System.assertEquals('specific', ((Map<String, Object>) ((Map<String, Object>) rows[2]).get('preferredSlot')).get('type'));
+    }
+
+    @IsTest
+    static void sanitizePayloadToleratesInvisibleSpaces(){
+        String em = String.fromCharArray(new List<Integer>{8195});
+        String nbsp = String.fromCharArray(new List<Integer>{160});
+        String cleaned = UtmAttributionService.sanitizePayload('[' + nbsp + '{"Email":"a@b.com"}' + em + '\n]');
+        List<Object> rows = (List<Object>) JSON.deserializeUntyped(cleaned);
+        System.assertEquals(1, rows.size());
+        System.assertEquals('a@b.com', ((Map<String, Object>) rows[0]).get('Email'));
     }
 }

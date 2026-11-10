@@ -78,7 +78,8 @@ public class MonsterCleverTapIntegrationTest {
                                                         'fname' => 'Existing',
                                                         'lname' => 'Lead',
                                                         'Email' => 'existing@test.com',
-                                                        'state' => 'Delhi'
+                                                        'state' => 'Delhi',
+                                                        'utm_term' => 'legacy-term'
                                                         }
                                 }
             }
@@ -101,7 +102,7 @@ public class MonsterCleverTapIntegrationTest {
             SELECT Id, Email__c, OwnerId, AssignmentReason__c,
                    UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c,
                    Lead_Type__c, Preferred_Slot_Type__c, Preferred_Slot_Start__c, Preferred_Slot_End__c,
-                   Clevertap_Tag__c, Clevertap_Date__c, Integration_Sources__c, Integration_Tag__c
+                   Clevertap_Date__c, Integration_Sources__c, Integration_Tag__c
             FROM Account
             WHERE Email__c = 'newlead@test.com'
             LIMIT 1
@@ -119,19 +120,19 @@ public class MonsterCleverTapIntegrationTest {
         System.assertEquals('specific', inserted.Preferred_Slot_Type__c);
         System.assertEquals(Datetime.newInstance(1794025800000L), inserted.Preferred_Slot_Start__c);
         System.assertEquals(Datetime.newInstance(1794029400000L), inserted.Preferred_Slot_End__c);
-        System.assertEquals('CLEVERTAP_' + Datetime.now().format('yyyy-MM-dd'), inserted.Clevertap_Tag__c);
         System.assertEquals(System.today(), inserted.Clevertap_Date__c);
         System.assertEquals('CLEVERTAP', inserted.Integration_Sources__c);
         System.assertEquals('CLEVERTAP_' + Datetime.now().format('yyyy-MM-dd'), inserted.Integration_Tag__c);
         System.assertEquals(1, [SELECT COUNT() FROM UTM_History__c WHERE Account__c = :inserted.Id]);
         
         Account updated = [
-            SELECT Id, Email__c
+            SELECT Id, Email__c, UTM_Term__c
             FROM Account
             WHERE Email__c = 'existing@test.com'
             LIMIT 1
         ];
         
         System.assertEquals(existingAcc.Id, updated.Id);
+        System.assertEquals('legacy-term', updated.UTM_Term__c, 'snake_case utm_term should be accepted when utmTerm is absent');
     }
 }

@@ -82,7 +82,8 @@ public class MonsterB2CIntegrationTest {
                 'fname' => 'Existing',
                 'lname' => 'Lead',
                 'Email' => 'existing@test.com',
-                'state' => 'Delhi'
+                'state' => 'Delhi',
+                'utm_term' => 'legacy-term'
             }
         });
 
@@ -106,7 +107,7 @@ public class MonsterB2CIntegrationTest {
                             WHERE Email__c = 'newlead@test.com'
                             LIMIT 1];
 
-        Account updated = [SELECT Id, OwnerId 
+        Account updated = [SELECT Id, OwnerId, UTM_Term__c
                            FROM Account 
                            WHERE Email__c = 'existing@test.com'
                            LIMIT 1];
@@ -122,5 +123,6 @@ public class MonsterB2CIntegrationTest {
         System.assertEquals('specific', inserted.Preferred_Slot_Type__c);
         System.assertEquals(Datetime.newInstance(1794025800000L), inserted.Preferred_Slot_Start__c);
         System.assertEquals(Datetime.newInstance(1794029400000L), inserted.Preferred_Slot_End__c);
+        System.assertEquals('legacy-term', updated.UTM_Term__c, 'snake_case utm_term should be accepted when utmTerm is absent');
     }
 }

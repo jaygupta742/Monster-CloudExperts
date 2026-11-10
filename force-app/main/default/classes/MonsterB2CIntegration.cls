@@ -24,9 +24,13 @@ global class MonsterB2CIntegration{
         
         RestRequest req = RestContext.request;
         String jsonBody = req.requestBody.toString();
+        // Accept a single profile object as well as the usual array of profiles
+        jsonBody = jsonBody.replaceAll('[\\u2000-\\u200B\\u00A0\\u202F\\u205F\\u3000\\uFEFF]', ' ');
+        if (jsonBody.trim().startsWith('{'))
+            jsonBody = '[' + jsonBody + ']';
         
         List<MonsterWrapper> bodyList =
-            (List<MonsterWrapper>)JSON.deserialize(jsonBody, List<MonsterWrapper>.class);
+            (List<MonsterWrapper>)JSON.deserialize(UtmAttributionService.sanitizePayload(jsonBody), List<MonsterWrapper>.class);
         
         if(bodyList == null || bodyList.isEmpty())
             return 'No Data';
@@ -164,7 +168,7 @@ global class MonsterB2CIntegration{
             acc.UTM_Content__c  = w.utmContent;
             acc.UTM_Source__c  = String.isNotBlank(w.utmSource) ? w.utmSource : w.utm_source;
             acc.UTM_Medium__c = String.isNotBlank(w.utmMedium) ? w.utmMedium : w.utm_medium;
-            acc.UTM_Term__c  = w.utmTerm;
+            acc.UTM_Term__c  = String.isNotBlank(w.utmTerm) ? w.utmTerm : w.utm_term;
             acc.Lead_Type__c = w.leadType;
 
             if(w.preferredSlot != null){
@@ -439,6 +443,7 @@ global class MonsterB2CIntegration{
         public String utm_campaign;
         public String utm_source;
         public String utm_medium;
+        public String utm_term;
         public String utmSource;
         public String utmMedium;
         public String utmCampaign;
