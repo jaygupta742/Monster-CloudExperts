@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Settings for the "Open Reports &amp; Dashboards" redirect. Only the record with DeveloperName = Default is used.</description>
+    <label>Reports User Redirect Config</label>
+    <pluralLabel>Reports User Redirect Configs</pluralLabel>
+    <visibility>Public</visibility>
+</CustomObject>
