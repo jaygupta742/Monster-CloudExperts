@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Attribution_Retained__c</fullName>
+    <externalId>false</externalId>
+    <label>Attribution Retained</label>
+    <defaultValue>false</defaultValue>
+    <description>True when this touch arrived but the existing Clevertap attribution (7-day window) was kept on the Account.</description>
+    <required>false</required>
+    <trackFeedHistory>false</trackFeedHistory>
+    <trackHistory>false</trackHistory>
+    <type>Checkbox</type>
+</CustomField>

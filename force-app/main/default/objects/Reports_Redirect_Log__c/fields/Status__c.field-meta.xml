@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Status__c</fullName>
+    <description>Success = redirect URL handed to the browser. Failed = token request or config problem. Blocked = not permitted or rate limited.</description>
+    <label>Status</label>
+    <required>false</required>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value><fullName>Success</fullName><default>true</default><label>Success</label></value>
+            <value><fullName>Failed</fullName><default>false</default><label>Failed</label></value>
+            <value><fullName>Blocked</fullName><default>false</default><label>Blocked</label></value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Landing_Path__c</fullName>
+    <description>Relative path opened after sign-in, e.g. /lightning/o/Report/home. Must start with a single slash.</description>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Landing Path</label>
+    <length>255</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

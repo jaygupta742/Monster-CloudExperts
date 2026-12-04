@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>ReportsUserRedirectController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Reports_User_Redirect</name>
+    </customPermissions>
+    <description>Assign to the individual users who may click "Open Reports &amp; Dashboards" to be signed in as the reports user. Every click is logged in Reports Redirect Log.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Reports User Redirect Access</label>
+    <tabSettings>
+        <tab>Reports_Redirect</tab>
+        <visibility>Available</visibility>
+    </tabSettings>
+</PermissionSet>

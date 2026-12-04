@@ -64,14 +64,26 @@ public class MonsterB2CIntegrationTest {
                 'fname' => 'New',
                 'lname' => 'Lead',
                 'Email' => 'newlead@test.com',
-                'state' => 'Karnataka'
+                'state' => 'Karnataka',
+                'utmSource' => 'xyz',
+                'utmMedium' => 'email',
+                'utmCampaign' => 'test',
+                'utmContent' => 'slot',
+                'utmTerm' => 'callback',
+                'leadType' => 'SERVICES_SLOT_BOOKING',
+                'preferredSlot' => new Map<String,Object>{
+                    'type' => 'specific',
+                    'startTime' => '1794025800000',
+                    'endTime' => '1794029400000'
+                }
             },
             new Map<String,Object>{
                 'seekerid' => '2',
                 'fname' => 'Existing',
                 'lname' => 'Lead',
                 'Email' => 'existing@test.com',
-                'state' => 'Delhi'
+                'state' => 'Delhi',
+                'utm_term' => 'legacy-term'
             }
         });
 
@@ -87,16 +99,30 @@ public class MonsterB2CIntegrationTest {
         //MonsterB2CIntegration.testCodeCoverageBlaster();
         Test.stopTest();
 
-        Account inserted = [SELECT Id, OwnerId, AssignmentReason__c 
+        Account inserted = [SELECT Id, OwnerId, AssignmentReason__c,
+                            UTM_Source__c, UTM_Medium__c, UTM_Campaign__c, UTM_Content__c, UTM_Term__c,
+                            Lead_Type__c, Preferred_Slot_Type__c, Preferred_Slot_Start__c, Preferred_Slot_End__c,
+                            Integration_Sources__c, Integration_Tag__c
                             FROM Account 
                             WHERE Email__c = 'newlead@test.com'
                             LIMIT 1];
 
-        Account updated = [SELECT Id, OwnerId 
+        Account updated = [SELECT Id, OwnerId, UTM_Term__c
                            FROM Account 
                            WHERE Email__c = 'existing@test.com'
                            LIMIT 1];
 
-
+        System.assertEquals('xyz', inserted.UTM_Source__c);
+        System.assertEquals('email', inserted.UTM_Medium__c);
+        System.assertEquals('test', inserted.UTM_Campaign__c);
+        System.assertEquals('slot', inserted.UTM_Content__c);
+        System.assertEquals('callback', inserted.UTM_Term__c);
+        System.assertEquals('SERVICES_SLOT_BOOKING', inserted.Lead_Type__c);
+        System.assertEquals('MONSTER_B2C', inserted.Integration_Sources__c);
+        System.assertEquals('MONSTER_B2C_' + Datetime.now().format('yyyy-MM-dd'), inserted.Integration_Tag__c);
+        System.assertEquals('specific', inserted.Preferred_Slot_Type__c);
+        System.assertEquals(Datetime.newInstance(1794025800000L), inserted.Preferred_Slot_Start__c);
+        System.assertEquals(Datetime.newInstance(1794029400000L), inserted.Preferred_Slot_End__c);
+        System.assertEquals('legacy-term', updated.UTM_Term__c, 'snake_case utm_term should be accepted when utmTerm is absent');
     }
 }

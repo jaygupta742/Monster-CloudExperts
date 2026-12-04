@@ -1,0 +1,27 @@
+<template>
+    <lightning-card title="Reports &amp; Dashboards" icon-name="standard:report">
+        <div class="slds-var-p-horizontal_medium">
+            <p class="slds-var-m-bottom_small">
+                Opens the read-only reports workspace in a new tab. Each use is logged.
+            </p>
+            <p class="slds-var-m-bottom_small slds-text-body_small slds-text-color_weak">
+                Opening reports signs this browser in as the reports user, which can end your own session in
+                other tabs. To keep your own session, use this button from a private (incognito) window.
+            </p>
+            <lightning-button
+                variant="brand"
+                label="Open Reports &amp; Dashboards"
+                icon-name="utility:new_window"
+                disabled={isBusy}
+                onclick={handleClick}
+            ></lightning-button>
+            <p lwc:if={errorMessage} class="slds-var-m-top_small slds-text-color_error" role="alert">
+                {errorMessage}
+            </p>
+            <p lwc:if={blockedUrl} class="slds-var-m-top_small">
+                Your browser blocked the new tab.
+                <a href={blockedUrl} target="_blank" rel="noopener noreferrer">Open Reports &amp; Dashboards</a>
+            </p>
+        </div>
+    </lightning-card>
+</template>
